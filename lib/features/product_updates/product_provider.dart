@@ -5,13 +5,14 @@ import 'product_api_service.dart';
 
 // Live stream of products from Firestore
 final productStreamProvider = StreamProvider<List<ProductModel>>((ref) {
-  return FirebaseFirestore.instance.collection('products').snapshots().map((
-    snapshot,
-  ) {
+  return FirebaseFirestore.instance.collection('products').snapshots().map((snapshot) {
     final List<ProductModel> products = [];
     for (final doc in snapshot.docs) {
       try {
-        final data = (doc.data() as Map<String, dynamic>?) ?? {};
+        final data = Map<String, dynamic>.from(doc.data());
+        if (!data.containsKey('id') || data['id'] == null || data['id'].toString().isEmpty) {
+          data['id'] = doc.id;
+        }
         products.add(ProductModel.fromJson(data));
       } catch (e) {
         print('Skipping document ${doc.id} due to error: $e');
@@ -35,6 +36,10 @@ class ProductController {
     required double monthlyFee,
     required String description,
     required String imageUrl,
+    String warranty = '',
+    String specs = '',
+    String condition = 'Brand New',
+    List<Map<String, dynamic>> variants = const [],
   }) async {
     try {
       final newId = 'API-PRD-${DateTime.now().millisecondsSinceEpoch}';
@@ -50,10 +55,13 @@ class ProductController {
         'monthly_fee': monthlyFee,
         'description': description,
         'image_url': imageUrl,
+        'warranty': warranty,
+        'specs': specs,
+        'condition': condition,
+        'variants': variants,
       };
 
       await apiService.addProduct(productData);
-      // No need to invalidate the provider because the stream will automatically emit the new data
     } catch (e) {
       print('Error adding product: $e');
     }
