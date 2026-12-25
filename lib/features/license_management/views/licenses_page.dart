@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/license_provider.dart';
 import '../models/license_model.dart';
+import '../../protech_manager/widgets/shop_presence_dot.dart';
 import 'customer_details_page.dart';
 
 class LicensesPage extends ConsumerWidget {
@@ -19,9 +20,22 @@ class LicensesPage extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'License Management',
-              style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'License Management',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+                ),
+                licensesAsync.maybeWhen(
+                  data: (licenses) => OnlineCountBadge(
+                    onlineCount:
+                        licenses.where((l) => l.isCurrentlyOnline).length,
+                    totalCount: licenses.length,
+                  ),
+                  orElse: () => const SizedBox.shrink(),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             const Text(
@@ -120,6 +134,7 @@ class LicensesPage extends ConsumerWidget {
           DataColumn(label: Text('License ID')),
           DataColumn(label: Text('Customer')),
           DataColumn(label: Text('Product')),
+          DataColumn(label: Text('Version')),
           DataColumn(label: Text('Status')),
           DataColumn(label: Text('Actions')),
         ],
@@ -137,8 +152,51 @@ class LicensesPage extends ConsumerWidget {
             },
             cells: [
               DataCell(Text(license.id)),
-              DataCell(Text(license.customerName)),
+              DataCell(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ShopPresenceDot(
+                      isOnline: license.isOnline,
+                      lastSeenAt: license.lastSeenAt,
+                      onlinePlatform: license.onlinePlatform,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(license.customerName),
+                  ],
+                ),
+              ),
               DataCell(Text(license.productName)),
+              DataCell(
+                license.appVersion != null && license.appVersion!.isNotEmpty
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.blueAccent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.blueAccent.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          license.appVersion!.startsWith('v')
+                              ? license.appVersion!
+                              : 'v${license.appVersion!}',
+                          style: const TextStyle(
+                            color: Color(0xFF93C5FD),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      )
+                    : const Text(
+                        '—',
+                        style: TextStyle(color: Colors.white38),
+                      ),
+              ),
               DataCell(
                 Container(
                   padding: const EdgeInsets.symmetric(

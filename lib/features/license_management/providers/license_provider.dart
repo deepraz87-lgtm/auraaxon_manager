@@ -2,6 +2,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/license_model.dart';
 import '../../protech_manager/services/pos_firebase_service.dart';
+import '../../protech_manager/utils/shop_presence.dart';
 
 // Live stream of licenses from Firestore
 final licenseStreamProvider = StreamProvider<List<LicenseModel>>((ref) async* {
@@ -14,11 +15,18 @@ final licenseStreamProvider = StreamProvider<List<LicenseModel>>((ref) async* {
         for (final doc in snapshot.docs) {
           try {
             final data = (doc.data() as Map<String, dynamic>?) ?? {};
+            final rawPlatform =
+                (data['onlinePlatform'] ?? '').toString().trim();
+            final rawVersion = (data['appVersion'] ?? '').toString().trim();
             licenses.add(LicenseModel(
               id: doc.id,
               customerName: data['businessName']?.toString() ?? 'Unknown Business',
-              productName: 'Auraaxon POS', 
+              productName: 'Auraaxon POS',
               isActive: data['isActive'] as bool? ?? true,
+              isOnline: data['isOnline'] == true,
+              lastSeenAt: parsePresenceDateTime(data['lastSeenAt']),
+              onlinePlatform: rawPlatform.isNotEmpty ? rawPlatform : null,
+              appVersion: rawVersion.isNotEmpty ? rawVersion : null,
             ));
           } catch (e) {
             print('Skipping document ${doc.id} due to error: $e');

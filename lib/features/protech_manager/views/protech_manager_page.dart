@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/business_type_provider.dart';
 import '../models/business_type_model.dart';
 import 'demo_leads_view.dart';
+import 'shop_data_inspector_view.dart';
 
 class ProtechManagerPage extends ConsumerStatefulWidget {
   const ProtechManagerPage({super.key});
@@ -18,7 +19,7 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -45,6 +46,8 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
     'local_hospital': Icons.local_hospital,
     'fitness_center': Icons.fitness_center,
     'local_cafe': Icons.local_cafe,
+    'chair': Icons.chair,
+    'weekend': Icons.weekend,
   };
 
   static IconData getBusinessTypeIcon(String? iconName) {
@@ -56,6 +59,7 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
     'Dashboard',
     'Sales',
     'Repairs',
+    'Installments',
     'Inventory',
     'Reports',
     'People',
@@ -153,22 +157,50 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
                   child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
                 ),
                 ElevatedButton(
-                  onPressed: () {
+                  onPressed: () async {
                     final name = nameController.text.trim();
-                    if (name.isNotEmpty) {
-                      final newType = BusinessTypeModel(
-                        id: name,
-                        name: name,
-                        icon: selectedIcon,
-                        allowedTabs: selectedTabs.toList(),
-                      );
-                      
+                    if (name.isEmpty) return;
+
+                    final newType = BusinessTypeModel(
+                      id: existingType?.id ?? name,
+                      name: name,
+                      icon: selectedIcon,
+                      categoryId: existingType?.categoryId ?? '',
+                      allowedTabs: selectedTabs.toList(),
+                    );
+
+                    final messenger = ScaffoldMessenger.of(context);
+                    try {
                       if (existingType == null) {
-                        ref.read(businessTypeControllerProvider).addBusinessType(newType);
+                        await ref.read(businessTypeControllerProvider).addBusinessType(newType);
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text('Added "$name" business type.'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
                       } else {
-                        ref.read(businessTypeControllerProvider).updateBusinessType(newType);
+                        final syncedCount = await ref
+                            .read(businessTypeControllerProvider)
+                            .updateBusinessType(newType);
+                        if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Updated "$name" & synced $syncedCount shop profile(s).',
+                            ),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
                       }
-                      Navigator.pop(dialogCtx);
+                    } catch (e) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to save business type: $e'),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
                     }
                   },
                   child: Text(existingType == null ? 'Add' : 'Save'),
@@ -188,7 +220,7 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
         return AlertDialog(
           backgroundColor: const Color(0xFF252538),
           title: const Text('Delete Business Type', style: TextStyle(color: Colors.white)),
-          content: Text('Are you sure you want to delete "?', style: const TextStyle(color: Colors.white70)),
+          content: Text('Are you sure you want to delete "$id"?', style: const TextStyle(color: Colors.white70)),
  actions: [
  TextButton(
  onPressed: () => Navigator.pop(dialogCtx),
@@ -271,16 +303,20 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
  labelColor: Colors.white,
  unselectedLabelColor: Colors.white54,
  labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
- tabs: const [
- Tab(
- icon: Icon(Icons.hub_outlined),
- text: 'Business Types & Tabs',
- ),
- Tab(
- icon: Icon(Icons.contact_mail_outlined),
- text: 'Live Demo Leads & Inquiries',
- ),
- ],
+                    tabs: const [
+                      Tab(
+                        icon: Icon(Icons.hub_outlined),
+                        text: 'Business Types & Tabs',
+                      ),
+                      Tab(
+                        icon: Icon(Icons.contact_mail_outlined),
+                        text: 'Live Demo Leads & Inquiries',
+                      ),
+                      Tab(
+                        icon: Icon(Icons.manage_search_rounded),
+                        text: 'Shop Inspector',
+                      ),
+                    ],
  ),
  ),
  const SizedBox(height: 16),
@@ -360,16 +396,17 @@ class _ProtechManagerPageState extends ConsumerState<ProtechManagerPage>
  },
  ),
  loading: () => const Center(child: CircularProgressIndicator()),
- error: (error, stack) => Center(
- child: Text(
- 'Error: ',
- style: const TextStyle(color: Colors.redAccent),
+                error: (error, stack) => Center(
+                  child: Text(
+                    'Error: $error',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                ),
  ),
  ),
- ),
- ),
- const DemoLeadsView(),
- ],
+                      const DemoLeadsView(),
+                      const ShopDataInspectorView(),
+                    ],
  ),
  ),
  ],
