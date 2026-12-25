@@ -1,12 +1,12 @@
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'package:flutter/foundation.dart';
-// ignore: avoid_web_libraries_in_flutter, deprecated_member_use
-import 'dart:js' as js;
 
 class WebNotificationHelper {
   static bool get isSupported {
     try {
-      return js.context.hasProperty('Notification');
+      return globalContext.has('Notification');
     } catch (_) {
       return false;
     }
@@ -14,9 +14,10 @@ class WebNotificationHelper {
 
   static String get permissionStatus {
     try {
-      final notif = js.context['Notification'];
-      if (notif != null) {
-        return (notif['permission'] ?? 'default').toString();
+      final notif = globalContext['Notification'];
+      if (notif != null && notif.isA<JSObject>()) {
+        final perm = (notif as JSObject)['permission'];
+        return perm?.dartify()?.toString() ?? 'default';
       }
     } catch (e) {
       debugPrint('Permission status check notice: $e');
@@ -31,14 +32,16 @@ class WebNotificationHelper {
     final completer = Completer<String>();
 
     try {
-      // ignore: deprecated_member_use
-      final callback = js.allowInterop((perm) {
+      final callback = ((JSAny? perm) {
         if (!completer.isCompleted) {
-          completer.complete(perm?.toString() ?? permissionStatus);
+          completer.complete(perm?.dartify()?.toString() ?? permissionStatus);
         }
-      });
+      }).toJS;
 
-      js.context.callMethod('requestAuraNotificationPermission', [callback]);
+      globalContext.callMethod(
+        'requestAuraNotificationPermission'.toJS,
+        callback,
+      );
 
       // Safety timeout in case user ignores prompt or browser takes long
       Future.delayed(const Duration(seconds: 8), () {
@@ -62,11 +65,12 @@ class WebNotificationHelper {
     String? icon,
   }) {
     try {
-      js.context.callMethod('showAuraSystemNotification', [
-        title,
-        body,
-        icon ?? 'icons/Icon-192.png',
-      ]);
+      globalContext.callMethod(
+        'showAuraSystemNotification'.toJS,
+        title.toJS,
+        body.toJS,
+        (icon ?? 'icons/Icon-192.png').toJS,
+      );
     } catch (e) {
       debugPrint('Web system notification trigger note: $e');
     }
@@ -74,7 +78,7 @@ class WebNotificationHelper {
 
   static void playChime() {
     try {
-      js.context.callMethod('playAuraChime');
+      globalContext.callMethod('playAuraChime'.toJS);
     } catch (e) {
       debugPrint('Web play chime note: $e');
     }

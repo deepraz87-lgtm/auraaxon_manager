@@ -7,8 +7,10 @@ import '../../product_updates/views/products_page.dart';
 import '../../aura_agents/agents_management_page.dart';
 import '../../system_design/views/system_design_page.dart';
 import '../../protech_manager/views/protech_manager_page.dart';
+import '../../protech_customer/views/protech_customer_page.dart';
 import '../../whatsapp_server/views/whatsapp_server_page.dart';
 import '../../aura_operations/views/aura_operations_hub_page.dart';
+import '../../comm_hub/views/comm_hub_page.dart';
 import '../../live_voice/views/live_voice_session_modal.dart';
 import '../../aura_agents/agent_provider.dart';
 import '../../aura_agents/notification_helper.dart';
@@ -41,8 +43,10 @@ class _MainDashboardScreenState extends ConsumerState<MainDashboardScreen> {
     _DestinationItem('Analytics', Icons.analytics_outlined, Icons.analytics),
     _DestinationItem('Architecture', Icons.architecture_outlined, Icons.architecture),
     _DestinationItem('Protech Manager', Icons.business_center_outlined, Icons.business_center),
+    _DestinationItem('Customer App', Icons.storefront_outlined, Icons.storefront),
     _DestinationItem('WhatsApp AI', Icons.message_outlined, Icons.message),
     _DestinationItem('Aura AI Ops', Icons.hub_outlined, Icons.hub),
+    _DestinationItem('Comms Hub', Icons.forum_outlined, Icons.forum),
     _DestinationItem('Settings', Icons.settings_outlined, Icons.settings),
   ];
 
@@ -55,8 +59,10 @@ class _MainDashboardScreenState extends ConsumerState<MainDashboardScreen> {
     ),
     const SystemDesignPage(),
     const ProtechManagerPage(),
+    const ProtechCustomerPage(),
     const WhatsAppServerPage(),
     const AuraOperationsHubPage(),
+    const CommHubPage(),
     const Center(child: Text('Settings', style: TextStyle(fontSize: 24, color: Colors.white))),
   ];
 
