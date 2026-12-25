@@ -1,23 +1,73 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'product_model.dart';
+import '../protech_manager/services/pos_firebase_service.dart';
 import 'product_api_service.dart';
+import 'product_model.dart';
 
-// Live stream of products from Firestore
-final productStreamProvider = StreamProvider<List<ProductModel>>((ref) {
-  return FirebaseFirestore.instance.collection('products').snapshots().map((snapshot) {
+const List<String> defaultHardwareTypes = [
+  'POS Terminal',
+  'Thermal Printer',
+  'Barcode Scanner',
+  'Cash Drawer',
+  'CCTV / Security',
+  'Networking',
+  'Accessory',
+  'Bundle',
+  'Other',
+];
+
+// Live stream of Hardware Types from shared pos-system-1-49ec7 (default + custom)
+final hardwareTypesStreamProvider = StreamProvider<List<String>>((ref) async* {
+  final firestore = await PosFirebaseService.getFirestore();
+  yield* firestore.collection('hardware_types').snapshots().map((snapshot) {
+    final List<String> merged = List<String>.from(defaultHardwareTypes);
+    final seenLower = merged.map((e) => e.toLowerCase()).toSet();
+
+    final custom = <String>[];
+    for (final doc in snapshot.docs) {
+      final name = (doc.data()['name'] ?? doc.id).toString().trim();
+      if (name.isNotEmpty && !seenLower.contains(name.toLowerCase())) {
+        seenLower.add(name.toLowerCase());
+        custom.add(name);
+      }
+    }
+    custom.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+    final otherIdx = merged.indexOf('Other');
+    if (otherIdx != -1) {
+      merged.insertAll(otherIdx, custom);
+    } else {
+      merged.addAll(custom);
+    }
+    return merged;
+  });
+});
+
+// Live stream of products from shared pos-system-1-49ec7 (AuraAxon Website source)
+final productStreamProvider = StreamProvider<List<ProductModel>>((ref) async* {
+  final apiService = ref.read(productApiServiceProvider);
+  // Best-effort startup reconciliation so legacy products in either Firebase project match.
+  try {
+    await apiService.syncCatalogBetweenProjects();
+  } catch (e) {
+    debugPrint('Initial catalog sync notice: $e');
+  }
+
+  final firestore = await PosFirebaseService.getFirestore();
+  yield* firestore.collection('products').snapshots().map((snapshot) {
     final List<ProductModel> products = [];
     for (final doc in snapshot.docs) {
       try {
-        final data = Map<String, dynamic>.from(doc.data());
-        if (!data.containsKey('id') || data['id'] == null || data['id'].toString().isEmpty) {
-          data['id'] = doc.id;
-        }
+        final data = ProductApiService.normalizeDocument(doc.id, doc.data());
         products.add(ProductModel.fromJson(data));
       } catch (e) {
-        print('Skipping document ${doc.id} due to error: $e');
+        debugPrint('Skipping document ${doc.id} due to error: $e');
       }
     }
+    products.sort((a, b) {
+      if (a.featured != b.featured) return a.featured ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
     return products;
   });
 });
@@ -27,62 +77,96 @@ class ProductController {
 
   ProductController(this.apiService);
 
-  // අලුත් නිෂ්පාදනයක් එකතු කිරීම සඳහා
   Future<void> addProduct({
     required String name,
-    required String version,
+    String version = '',
     required String category,
+    String status = 'Active',
     required double price,
-    required double monthlyFee,
+    double monthlyFee = 0.0,
     required String description,
-    required String imageUrl,
+    String imageUrl = '',
+    bool showOnWebsite = true,
+    bool featured = false,
+    List<String> features = const [],
+    List<String> platforms = const [],
+    String licenseType = 'One-Time + Monthly',
+    String downloadUrl = '',
+    String changelog = '',
+    int? maxSlots,
+    String brand = '',
+    String modelNumber = '',
+    String sku = '',
+    String subCategory = '',
+    int stockQty = 0,
     String warranty = '',
     String specs = '',
     String condition = 'Brand New',
     List<Map<String, dynamic>> variants = const [],
   }) async {
-    try {
-      final newId = 'API-PRD-${DateTime.now().millisecondsSinceEpoch}';
+    final normalizedCategory =
+        category.trim().toLowerCase() == 'software' ? 'Software' : 'Hardware';
+    final prefix = normalizedCategory == 'Software' ? 'SW' : 'HW';
+    final newId = '$prefix-PRD-${DateTime.now().millisecondsSinceEpoch}';
+    final now = DateTime.now();
 
-      final productData = {
-        'id': newId,
-        'name': name,
-        'version': version,
-        'status': 'Active',
-        'releaseDate': DateTime.now().toString().split(' ')[0],
-        'category': category,
-        'price': price,
-        'monthly_fee': monthlyFee,
-        'description': description,
-        'image_url': imageUrl,
-        'warranty': warranty,
-        'specs': specs,
-        'condition': condition,
-        'variants': variants,
-      };
+    final productData = <String, dynamic>{
+      'id': newId,
+      'name': name,
+      'version': version,
+      'status': status,
+      'releaseDate': now.toIso8601String().split('T').first,
+      'updatedAt': now.toUtc().toIso8601String(),
+      'category': normalizedCategory,
+      'price': price,
+      'monthly_fee': monthlyFee,
+      'description': description,
+      'image_url': imageUrl,
+      'showOnWebsite': showOnWebsite,
+      'featured': featured,
+      'features': features.where((f) => f.trim().isNotEmpty).toList(),
+      'platforms': platforms,
+      'licenseType': licenseType,
+      'downloadUrl': downloadUrl,
+      'changelog': changelog,
+      'maxSlots': (maxSlots != null && maxSlots > 0) ? maxSlots : null,
+      'brand': brand,
+      'modelNumber': modelNumber,
+      'sku': sku,
+      'subCategory': subCategory,
+      'stock': stockQty,
+      'stockQty': stockQty,
+      'warranty': warranty,
+      'specs': specs,
+      'condition': condition,
+      'variants': variants,
+    };
 
-      await apiService.addProduct(productData);
-    } catch (e) {
-      print('Error adding product: $e');
-    }
+    await apiService.addProduct(productData);
   }
 
-  // නිෂ්පාදනයක් මකා දැමීම
   Future<void> deleteProduct(String id) async {
-    try {
-      await apiService.deleteProduct(id);
-    } catch (e) {
-      print('Error deleting product: $e');
-    }
+    await apiService.deleteProduct(id);
   }
 
-  // නිෂ්පාදනයක් යාවත්කාලීන කිරීම
   Future<void> updateProduct(String id, Map<String, dynamic> data) async {
-    try {
-      await apiService.updateProduct(id, data);
-    } catch (e) {
-      print('Error updating product: $e');
-    }
+    await apiService.updateProduct(id, data);
+  }
+
+  Future<void> setWebsiteVisibility(String id, bool showOnWebsite) async {
+    await apiService.updateProduct(id, {'showOnWebsite': showOnWebsite});
+  }
+
+  Future<void> setFeatured(String id, bool featured) async {
+    await apiService.updateProduct(id, {'featured': featured});
+  }
+
+  Future<String> addHardwareType(String rawName) async {
+    return apiService.addHardwareType(rawName);
+  }
+
+  Future<({int pushedToPos, int pulledToManager})> syncCatalogBetweenProjects() {
+    return apiService.syncCatalogBetweenProjects();
   }
 }
 
