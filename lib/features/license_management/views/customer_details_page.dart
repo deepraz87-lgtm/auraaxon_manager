@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import '../../protech_manager/services/pos_firebase_service.dart';
+import '../../protech_manager/utils/shop_presence.dart';
+import '../../protech_manager/widgets/shop_presence_dot.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/license_model.dart';
 
-// Provider to fetch the specific customer document in real-time
+// Provider to fetch the specific customer document in real-time from POS Firebase
 final customerProfileProvider =
-    StreamProvider.family<Map<String, dynamic>?, String>((ref, id) {
-      return FirebaseFirestore.instance
+    StreamProvider.family<Map<String, dynamic>?, String>((ref, id) async* {
+      final firestore = await PosFirebaseService.getFirestore();
+      yield* firestore
           .collection('business_profiles')
           .doc(id)
           .snapshots()
@@ -23,21 +27,53 @@ class CustomerDetailsPage extends ConsumerWidget {
     String id,
     String currentType,
   ) async {
-    final List<String> businessTypes = [
-      'Mobile Phone Shop',
-      'Restaurant / Cafe',
-      'Grocery / Supermarket',
-      'Pharmacy',
-      'Electronics',
-      'Clothing / Apparel',
-      'Hardware / Construction',
-      'Service Center',
-      'Other',
-    ];
+    final firestore = await PosFirebaseService.getFirestore();
+    final Map<String, List<String>> tabsByType = {};
+    final List<String> businessTypes = [];
+
+    try {
+      final typesSnap = await firestore.collection('business_types').get();
+      for (final doc in typesSnap.docs) {
+        final data = doc.data();
+        final name = (data['name']?.toString().trim().isNotEmpty == true)
+            ? data['name'].toString().trim()
+            : doc.id;
+        if (!businessTypes.contains(name)) {
+          businessTypes.add(name);
+        }
+        if (data['allowedTabs'] is List) {
+          tabsByType[name] = (data['allowedTabs'] as List)
+              .map((e) => e.toString())
+              .toList();
+        }
+      }
+    } catch (_) {}
+
+    if (businessTypes.isEmpty) {
+      businessTypes.addAll(const [
+        'Mobile Phone Shop',
+        'Restaurant / Cafe',
+        'Grocery / Supermarket',
+        'Pharmacy',
+        'Electronics',
+        'Clothing / Apparel',
+        'Hardware / Construction',
+        'Service Center',
+        'Other',
+      ]);
+    }
+
+    if (currentType.isNotEmpty &&
+        currentType != 'Not Set' &&
+        !businessTypes.contains(currentType)) {
+      businessTypes.insert(0, currentType);
+    }
 
     String selectedType = businessTypes.contains(currentType)
         ? currentType
-        : 'Other';
+        : businessTypes.first;
+
+    if (!context.mounted) return;
 
     final result = await showDialog<String>(
       context: context,
@@ -91,10 +127,19 @@ class CustomerDetailsPage extends ConsumerWidget {
 
     if (result != null && result != currentType) {
       try {
-        await FirebaseFirestore.instance
+        final updateData = <String, dynamic>{
+          'businessType': result,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        final matchedTabs = tabsByType[result];
+        if (matchedTabs != null && matchedTabs.isNotEmpty) {
+          updateData['allowedTabs'] = matchedTabs;
+        }
+        await firestore
             .collection('business_profiles')
             .doc(id)
-            .update({'businessType': result});
+            .set(updateData, SetOptions(merge: true));
+        if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Business Type updated successfully.'),
@@ -102,6 +147,7 @@ class CustomerDetailsPage extends ConsumerWidget {
           ),
         );
       } catch (e) {
+        if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Failed to update: $e'),
@@ -143,6 +189,20 @@ class CustomerDetailsPage extends ConsumerWidget {
           final entries = mutableData.entries.toList();
           entries.sort((a, b) => a.key.compareTo(b.key));
 
+          final isOnline = data['isOnline'] == true;
+          final lastSeenAt = parsePresenceDateTime(data['lastSeenAt']);
+          final rawPlatform = (data['onlinePlatform'] ?? '').toString().trim();
+          final onlinePlatform = rawPlatform.isNotEmpty ? rawPlatform : null;
+          final rawVersion = (data['appVersion'] ?? '').toString().trim();
+          final appVersionLabel = rawVersion.isNotEmpty
+              ? (rawVersion.startsWith('v') ? rawVersion : 'v$rawVersion')
+              : null;
+          final presenceLabel = formatPresenceTooltip(
+            isOnline: isOnline,
+            lastSeenAt: lastSeenAt,
+            onlinePlatform: onlinePlatform,
+          );
+
           return Padding(
             padding: const EdgeInsets.all(32.0),
             child: Column(
@@ -151,13 +211,59 @@ class CustomerDetailsPage extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      license.customerName,
-                      style: const TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ShopPresenceDot(
+                          isOnline: isOnline,
+                          lastSeenAt: lastSeenAt,
+                          onlinePlatform: onlinePlatform,
+                          size: 12,
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          license.customerName,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                        if (appVersionLabel != null) ...[
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blueAccent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.blueAccent.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: Text(
+                              appVersionLabel,
+                              style: const TextStyle(
+                                color: Color(0xFF93C5FD),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 12),
+                        Text(
+                          presenceLabel,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isShopOnline(isOnline, lastSeenAt)
+                                ? const Color(0xFF4ADE80)
+                                : Colors.white54,
+                          ),
+                        ),
+                      ],
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
